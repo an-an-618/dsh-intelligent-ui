@@ -1954,3 +1954,109 @@ test('the prompt documents required without bringing back double braces', () => 
     assert.ok(!section.includes('{{'), `${language} prompt must not contain "{{"`)
   }
 })
+
+// v6.5.0 P0 regressions: string spec input, source diagnostics and prompt guidance.
+test('spec accepts a JSON-encoded string and compiles like an object', () => {
+  const fromObject = compileToolArgs(RENDER_TOOL, { spec: VALID_SPEC }, 'zh')
+  const fromString = compileToolArgs(RENDER_TOOL, { spec: JSON.stringify(VALID_SPEC) }, 'zh')
+  assert.deepEqual(fromString, fromObject)
+})
+
+test('spec string with invalid JSON reports a clear SpecError', () => {
+  assert.throws(
+    () => compileToolArgs(RENDER_TOOL, { spec: '{"title":' }, 'zh'),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      const text = error.message
+      assert.ok(text.includes('spec'))
+      assert.ok(text.includes('JSON-encoded string'))
+      assert.ok(text.includes('object'))
+      assert.ok(text.includes('source'))
+      return true
+    },
+  )
+})
+
+test('source errors classify truncation, trailing text and an object argument', () => {
+  assert.throws(
+    () => compileToolArgs(RENDER_TOOL, { source: '{"title":"T","controls":[' }, 'zh'),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      const text = error.message
+      assert.ok(text.includes('source: is not valid JSON'))
+      assert.ok(text.includes('offset'))
+      assert.ok(text.includes('near'))
+      assert.ok(text.includes('truncated'))
+      assert.ok(text.includes('Example:'))
+      return true
+    },
+  )
+  assert.throws(
+    () => compileToolArgs(RENDER_TOOL, { source: '{"title":"T","controls":[{"kind":"divider"}]} ```' }, 'zh'),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      assert.ok(error.message.includes('remove everything after the JSON object'))
+      return true
+    },
+  )
+  assert.throws(
+    () => compileToolArgs(RENDER_TOOL, { source: { title: 'T' } }, 'zh'),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      assert.ok(error.message.includes('source: must be a string'))
+      assert.ok(error.message.includes('"spec" instead'))
+      return true
+    },
+  )
+})
+
+test('unknown field errors list the allowed fields for that node type', () => {
+  assert.throws(
+    () => compileSpec({ title: 'T', controls: [{ kind: 'heading', text: 'Hi', bogus: 1 }] }, { kind: 'deliver' }),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      assert.ok(error.message.includes('controls[0].bogus'))
+      assert.ok(error.message.includes('unknown field'))
+      assert.ok(error.message.includes('allowed fields here:'))
+      assert.ok(error.message.includes('text'))
+      return true
+    },
+  )
+})
+
+test('required field errors name the expected type and show an example', () => {
+  assert.throws(
+    () => compileSpec({ title: 'T', controls: [{ kind: 'heading' }] }, { kind: 'deliver' }),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      assert.ok(error.message.includes('controls[0].text: is required; expected richtext'))
+      assert.ok(error.message.includes('Example: "Some text"'))
+      return true
+    },
+  )
+})
+
+test('prompt and tool descriptions forbid narrative text on tool-call messages', () => {
+  for (const language of ['zh', 'en']) {
+    const section = buildPromptSection({ language })
+    const descriptions = toolDescriptions(language)
+    for (const text of [section, descriptions[RENDER_TOOL], descriptions[ASK_TOOL]]) {
+      assert.ok(text.includes('tool call'))
+      assert.ok(text.includes('只输出 tool call') || text.includes('only the tool call'))
+    }
+  }
+})
+
+test('prompt and tool descriptions teach render_ui, source and key numeric limits', () => {
+  for (const language of ['zh', 'en']) {
+    const section = buildPromptSection({ language })
+    assert.ok(section.includes('grid.columns'))
+    assert.ok(section.includes('gap'))
+    assert.ok(section.includes('128 KiB'))
+    assert.ok(section.includes('"source":'))
+    assert.ok(section.includes('"title":'))
+    const description = toolDescriptions(language)[RENDER_TOOL]
+    assert.ok(description.includes('grid.columns'))
+    assert.ok(description.includes('128 KiB'))
+  }
+})
