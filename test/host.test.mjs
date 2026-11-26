@@ -637,14 +637,14 @@ test('meta is plain lossless JSON and presentationMeta works without a prior exe
   assert.deepEqual(JSON.parse(JSON.stringify(meta)), meta)
 })
 
-test('prompt stays inside the v5 §15.3 1800-2400 token target (rough estimate)', () => {
+test('prompt stays inside the v6.5.0 §9 2400-3200 token target (rough estimate)', () => {
   for (const language of ['zh', 'en']) {
     const text = buildPromptSection({ language })
     const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length
     // Chinese characters count ~1 token; the remaining ASCII/JSON counts ~4 chars/token.
     const estimate = cjk + (text.length - cjk) / 4
-    assert.ok(estimate >= 1800, `${language} prompt is only ~${Math.round(estimate)} tokens`)
-    assert.ok(estimate <= 2600, `${language} prompt is ~${Math.round(estimate)} tokens (target <=2600)`)
+    assert.ok(estimate >= 2400, `${language} prompt is only ~${Math.round(estimate)} tokens`)
+    assert.ok(estimate <= 3200, `${language} prompt is ~${Math.round(estimate)} tokens (target <=3200)`)
   }
 })
 
@@ -1291,7 +1291,7 @@ test('v4.1: prompt documents source mode without bringing back double braces', (
     assert.ok(!text.includes('{{') && !text.includes('}}'), `${language} prompt contains a double brace`)
     const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length
     const estimate = cjk + (text.length - cjk) / 4
-    assert.ok(estimate >= 1800 && estimate <= 2600, `${language} prompt is ~${Math.round(estimate)} tokens`)
+    assert.ok(estimate >= 2400 && estimate <= 3200, `${language} prompt is ~${Math.round(estimate)} tokens`)
     for (const [name, description] of Object.entries(toolDescriptions(language))) {
       assert.ok(description.includes('source'), `${language} ${name} description should mention source`)
     }
@@ -1482,7 +1482,7 @@ test('v5: program version 5 and prompt document the new controls without braces'
     assert.ok(!text.includes('{{') && !text.includes('}}'), `${language} prompt contains a double brace`)
     const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length
     const estimate = cjk + (text.length - cjk) / 4
-    assert.ok(estimate >= 1800 && estimate <= 2600, `${language} prompt is ~${Math.round(estimate)} tokens`)
+    assert.ok(estimate >= 2400 && estimate <= 3200, `${language} prompt is ~${Math.round(estimate)} tokens`)
   }
 })
 
@@ -1648,7 +1648,7 @@ test('v6: prompt documents clickable charts and tooltip without double braces', 
     assert.ok(!text.includes('{{') && !text.includes('}}'), `${language} prompt contains a double brace`)
     const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length
     const estimate = cjk + (text.length - cjk) / 4
-    assert.ok(estimate >= 1800 && estimate <= 2600, `${language} prompt is ~${Math.round(estimate)} tokens`)
+    assert.ok(estimate >= 2400 && estimate <= 3200, `${language} prompt is ~${Math.round(estimate)} tokens`)
   }
 })
 
@@ -1813,7 +1813,7 @@ test('v6.1: program v7 keeps older specs compiling and prompt documents list int
     assert.ok(!text.includes('{{') && !text.includes('}}'), `${language} prompt contains a double brace`)
     const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length
     const estimate = cjk + (text.length - cjk) / 4
-    assert.ok(estimate >= 1800 && estimate <= 2600, `${language} prompt is ~${Math.round(estimate)} tokens`)
+    assert.ok(estimate >= 2400 && estimate <= 3200, `${language} prompt is ~${Math.round(estimate)} tokens`)
   }
 })
 
