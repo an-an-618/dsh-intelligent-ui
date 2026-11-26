@@ -1,8 +1,8 @@
-# Intelligent UI v6.1 契约
+# Intelligent UI v6.5.0 契约
 
-版本：6.1（2026-10-21）。这份文件是 Host 半体与 Client 半体的唯一接口约定，两边按它独立实现，最后由 Lead 集成。任何需要改契约的地方先改这里，再改代码。
+版本：6.5.0（2026-11-26）。这份文件是 Host 半体与 Client 半体的唯一接口约定，两边按它独立实现，最后由 Lead 集成。任何需要改契约的地方先改这里，再改代码。
 
-v2.1 到 v2.4 加了动态图表、工具行摘要、`required` 校验和草稿持久化；v3.0 加递归布局、内联富文本、图片/链接、选择卡和图表类型；v4.0 加循环/列表模板、图片域名白名单和 scatter/heatmap；v4.1 加 source 流式入口；v5.0 补 stepper/rating/checklist/codeblock/quote/timeline/sparkline；v6.0 加图表 tooltip 与点击选择；v6.1 允许 list 模板内的交互控件。program 升到 v7，Client 同时接受 v2 到 v7。
+v2.1 到 v2.4 加了动态图表、工具行摘要、`required` 校验和草稿持久化；v3.0 加递归布局、内联富文本、图片/链接、选择卡和图表类型；v4.0 加循环/列表模板、图片域名白名单和 scatter/heatmap；v4.1 加 source 流式入口；v5.0 补 stepper/rating/checklist/codeblock/quote/timeline/sparkline；v6.0 加图表 tooltip 与点击选择；v6.1 允许 list 模板内的交互控件；v6.5.0 改进宿主容错：`spec` 可传可解析为对象的 JSON 字符串，`source` 解析失败按错误类型给出 offset、附近片段和修复示例，未知字段列出允许字段，必填字段写明期望类型与示例，提示词补充数值限制并禁止工具调用消息附带叙述文本。program 升到 v7，Client 同时接受 v2 到 v7。
 
 ## 1. 目标与非目标
 
@@ -35,12 +35,15 @@ v2.1 到 v2.4 加了动态图表、工具行摘要、`required` 校验和草稿�
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["spec"],
+  "required": [],
   "properties": {
-    "spec": { "type": "object" }
+    "spec": { "type": "object", "description": "Complete spec object. Provide exactly one of spec or source." },
+    "source": { "type": "string", "description": "Complete spec as compact JSON text. Provide exactly one of spec or source." }
   }
 }
 ```
+
+`spec` 与 `source` 在 schema 里都不是必填项；Host 在 `compileToolArgs` 执行期检查二者恰好提供一个，两个都给或都不给都会报错。`spec` 传对象时行为不变；传字符串时会先尝试 `JSON.parse`，成功则按对象继续编译，失败则报 `SpecError` 并提示改用对象或 `source`。`source` 必须是完整紧凑 JSON 文本，不能是对象、代码围栏或带尾随字符。
 
 交付卡只展示和探索，不提供提交入口。滑块、开关等只改本地状态，用来驱动卡片里的文字、图表预览。
 
@@ -50,9 +53,10 @@ v2.1 到 v2.4 加了动态图表、工具行摘要、`required` 校验和草稿�
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["spec", "ask"],
+  "required": ["ask"],
   "properties": {
-    "spec": { "type": "object" },
+    "spec": { "type": "object", "description": "Complete spec object. Provide exactly one of spec or source." },
+    "source": { "type": "string", "description": "Complete spec as compact JSON text. Provide exactly one of spec or source." },
     "ask": {
       "type": "object",
       "additionalProperties": false,
@@ -123,7 +127,7 @@ v2.1 到 v2.4 加了动态图表、工具行摘要、`required` 校验和草稿�
 
 ### 4.2 限制
 
-整体 spec JSON 序列化后不超过 64 KiB。`title` 与 `description` 里的表达式不得超过 64 字符。不允许 URL、HTML、CSS、事件回调字段，遇到未知字段直接报错。
+整体 spec JSON 序列化后不超过 128 KiB。`title` 与 `description` 里的表达式不得超过 64 字符。不允许 URL、HTML、CSS、事件回调字段，遇到未知字段直接报错并列出该节点类型允许的字段。必填字段缺失时错误写明期望类型与示例。
 
 ## 5. 表达式
 
@@ -169,7 +173,7 @@ Host 在 `output.presentationMeta(args, value)` 里返回：
 
 ```ts
 interface CompiledMeta {
-  v: 2
+  v: 7
   kind: 'deliver' | 'ask'
   title: string
   description?: RichText
@@ -229,7 +233,7 @@ note: <备注>
 
 ## 9. 系统提示词
 
-Host 在 `ctx.systemPrompt.section({ name: 'intelligent-ui', order: 2400, text })` 里加一段说明，内容包含：两个工具何时用、spec 结构、控件/容器/列表目录、表达式语法、一个完整示例、常见错误。目标长度 1800 到 2600 个 token。设置项 `prompt: false` 时不挂这段。
+Host 在 `ctx.systemPrompt.section({ name: 'intelligent-ui', order: 2400, text })` 里加一段说明，内容包含：两个工具何时用、工具调用消息只输出 tool call 且不得同时输出叙述文本、spec 结构与关键数值限制、控件/容器/列表目录、表达式语法、render_ui 与 source 的最小示例、ask_with_ui 完整示例、常见错误。目标长度 2400 到 3200 个 token。设置项 `prompt: false` 时不挂这段。
 
 ## 10. 配置
 
@@ -411,7 +415,7 @@ Client 至少覆盖：列表模板按 items 重复渲染、item 作用域与 `it
 v4.1 的目标是模型还在写界面时卡片就逐步出现。DSH 的 `PartialArguments` 只能部分读取顶层字符串字段，`spec` 对象拿不到部分结构，`presentationMeta` 也只在 execute 后生成，因此采用**可选文本入口**：
 
 - `render_ui` 与 `ask_with_ui` 新增可选参数 `source`：一段紧凑 JSON 文本，内容就是完整的 spec。`spec` 对象与 `source` 必须恰好提供一个；两个都给或都不给都是参数错误。
-- Host 在 `execute`/`presentationMeta` 里对 `source` 做严格 `JSON.parse`，随后复用现有 `compileSpec`；编译产物、`meta.v`、回执、turnTail 与对象模式完全一致。解析失败时错误信息带 offset。
+- Host 在 `execute`/`presentationMeta` 里对 `source` 做严格 `JSON.parse`，随后复用现有 `compileSpec`；编译产物、`meta.v`、回执、turnTail 与对象模式完全一致。解析失败时错误信息按截断、尾随字符、传成对象、其他四类给出可操作提示，并带 offset、行、列、附近片段与修复示例；不做任意求值，也不静默吞掉错误。`spec` 传字符串时也会先尝试 `JSON.parse`，成功按对象继续编译，失败报 `SpecError` 并提示改用对象或 `source`。
 - Client 在 `preparing`/`start` 阶段用 `block.args.text('source')` 读取已经流出的文本，尝试提取 `title` 与 `description`，在工具行渲染一张**只读骨架卡**（标题、描述、进度提示），不渲染控件、不持有状态、不提交。`args` 读不到或文本还不完整时继续显示占位。
 - settle 后工具行仍只显示摘要；完整卡片照旧由 turnTail 从 `presentationMeta` 渲染，交互只在最终卡片里。
 - 预览是只读的，不代表最终程序；半成品解析失败不能影响最终 execute。
@@ -525,3 +529,11 @@ Client 用“节点索引路径 + item 序号 + 控件 id”生成内部状态�
 Host 测试至少覆盖：模板内单个交互控件通过、两个报错、id 与外部冲突报错、itemLabel 缺失/非法、item 字段类型、program v7、prompt 无 `{{`。
 
 Client 至少覆盖：按 item 重复渲染控件、每项独立状态、item 字段初值、required 逐项拦截、提交行格式与顺序、可选空 input 跳过、v2–v6 兼容。
+
+## 18. v6.5.0 P0 改进与兼容性
+
+- `render_ui` 与 `ask_with_ui` 的 `spec` 接受对象或可解析为对象的 JSON 字符串；字符串解析失败报 `SpecError`，提示改用对象或 `source`。对象模式行为不变。
+- `source` 仍只接受紧凑 JSON 字符串；解析失败按错误类型给出不同提示，均带 offset、行、列、附近片段和示例，不引入动态求值。
+- `SpecError` 支持可选 `hint` 与 `example`，并拼进错误文本；未知字段列出允许字段，必填字段写明期望类型和示例。
+- 工具描述与系统提示词补齐 render_ui/source 最小示例、关键数值限制，并明确工具调用消息只输出 tool call，不附带叙述文本，以降低宿主 auto-review 把叙述文本当 JSON 解析的误判概率。auto-review 本身在插件之外，插件无法彻底消除这类误判。
+- locale/en.json 与 locale/zh.json 只有展示信息，没有工具描述同步点，因此不改。
