@@ -2060,3 +2060,36 @@ test('prompt and tool descriptions teach render_ui, source and key numeric limit
     assert.ok(description.includes('128 KiB'))
   }
 })
+
+test('compileToolArgs unwraps one OpenAI-style arguments envelope (string and object forms)', () => {
+  const viaString = compileToolArgs(RENDER_TOOL, { arguments: JSON.stringify({ spec: VALID_SPEC }) }, 'en')
+  assert.equal(viaString.kind, 'deliver')
+  const viaObject = compileToolArgs(RENDER_TOOL, { arguments: { spec: { title: 'T', controls: [{ kind: 'divider' }] } } }, 'en')
+  assert.equal(viaObject.kind, 'deliver')
+  const ask = compileToolArgs(ASK_TOOL, { arguments: JSON.stringify({ spec: { title: 'Q', controls: [{ kind: 'text', text: 't' }] }, ask: { prompt: 'p' } }) }, 'en')
+  assert.equal(ask.kind, 'ask')
+})
+
+test('compileToolArgs rejects an envelope whose arguments text is not valid JSON', () => {
+  assert.throws(
+    () => compileToolArgs(RENDER_TOOL, { arguments: '{"title": ' }, 'en'),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      assert.ok(error.path === 'arguments')
+      assert.ok(error.message.includes('envelope'))
+      assert.ok(error.message.includes('not valid JSON'))
+      return true
+    },
+  )
+})
+
+test('compileToolArgs rejects an envelope whose arguments value is not a JSON object', () => {
+  assert.throws(
+    () => compileToolArgs(RENDER_TOOL, { arguments: '"just a string"' }, 'en'),
+    (error) => {
+      assert.ok(error instanceof SpecError)
+      assert.ok(error.message.includes('not a JSON object'))
+      return true
+    },
+  )
+})
