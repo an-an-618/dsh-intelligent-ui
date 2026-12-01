@@ -3596,7 +3596,11 @@ window.__ModuleLoader__.load({
         const turnNumber = turnNumberOf(turn)
         const meta = useChatHook((snapshot) => findMeta(snapshot, turnNumber, expectedKind))
         const tr = translator(t)
-        if (!isRecord(meta)) return null
+        if (!isRecord(meta)) {
+          const retryMeta = useChatHook((snapshot) => findMeta(snapshot, turnNumber, expectedKind));
+          if (isRecord(retryMeta)) return h(IntelligentCard, { meta: retryMeta, submit, t, draftKey: draftKeyOf(props.sessionId, turnNumber, retryMeta.kind, retryMeta.title) });
+          return null;
+        }
         if (meta.v !== 2 && meta.v !== 3 && meta.v !== 4 && meta.v !== 5 && meta.v !== 6 && meta.v !== 7) return h(PlaceholderCard, { t, text: tr('card.newer') })
         const draftKey = draftKeyOf(props.sessionId, turnNumber, meta.kind, meta.title)
         return h(IntelligentCard, { meta, submit, t, draftKey })
