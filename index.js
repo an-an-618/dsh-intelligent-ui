@@ -132,8 +132,31 @@ export function buildReceipt(meta, language) {
  */
 export function compileToolArgs(toolName, args, language, imagePolicy) {
   if (!isObject(args)) throw new SpecError('arguments', 'must be an object')
-  const hasSpec = Object.hasOwn(args, 'spec') && args.spec !== undefined
-  const hasSource = Object.hasOwn(args, 'source') && args.source !== undefined
+  // Tolerate the OpenAI function-call envelope some host versions wrap around the
+  // real parameters: { "arguments": "<json text>" } or { "arguments": { ... } }.
+  // Only unwraps when the outer layer carries neither spec nor source itself.
+  let envelope = args
+  if (!Object.hasOwn(envelope, 'spec') && !Object.hasOwn(envelope, 'source') && Object.hasOwn(envelope, 'arguments')) {
+    const inner = envelope.arguments
+    if (typeof inner === 'string') {
+      try {
+        envelope = JSON.parse(inner)
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new SpecError('arguments', 'is an envelope whose "arguments" text is not valid JSON', {
+          hint: `${reason}. Pass "spec" (object) or "source" (compact JSON text) directly as tool parameters.`,
+          example: 'spec: { "title": "T", "controls": [{ "kind": "divider" }] }',
+        })
+      }
+    } else if (isObject(inner)) {
+      envelope = inner
+    }
+  }
+  if (!isObject(envelope)) {
+    throw new SpecError('arguments', 'is an envelope whose "arguments" value is not a JSON object')
+  }
+  const hasSpec = Object.hasOwn(envelope, 'spec') && envelope.spec !== undefined
+  const hasSource = Object.hasOwn(envelope, 'source') && envelope.source !== undefined
   if (hasSpec === hasSource) {
     throw new SpecError(
       'arguments',
@@ -144,10 +167,10 @@ export function compileToolArgs(toolName, args, language, imagePolicy) {
   }
   let spec
   if (hasSource) {
-    spec = parseSource(args.source)
-  } else if (typeof args.spec === 'string') {
+    spec = parseSource(envelope.source)
+  } else if (typeof envelope.spec === 'string') {
     try {
-      spec = JSON.parse(args.spec)
+      spec = JSON.parse(envelope.spec)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       throw new SpecError('spec', 'is a JSON-encoded string that could not be parsed', {
@@ -156,12 +179,12 @@ export function compileToolArgs(toolName, args, language, imagePolicy) {
       })
     }
   } else {
-    spec = args.spec
+    spec = envelope.spec
   }
   const image = isObject(imagePolicy) ? imagePolicy : { hosts: [], allowHttp: false }
   if (toolName === RENDER_TOOL) return compileSpec(spec, { kind: 'deliver', image })
   if (toolName === ASK_TOOL) {
-    return compileSpec(spec, { kind: 'ask', ask: args.ask, defaults: labelDefaults(language), image })
+    return compileSpec(spec, { kind: 'ask', ask: envelope.ask, defaults: labelDefaults(language), image })
   }
   throw new Error(`intelligent-ui: internal: unknown tool "${toolName}"`)
 }
