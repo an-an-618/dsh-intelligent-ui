@@ -1809,14 +1809,28 @@ window.__ModuleLoader__.load({
       return expectedKind === 'deliver'
     }
 
-    /** One result's compiled program, restricted to the owning wire tool. */
-    function metaOfRoot(root, expectedKind) {
-      if (!isRecord(root) || root.isError === true) return undefined
+    /**
+     * One block's compiled program, restricted to the owning wire tool.
+     * PTC runs every nested tool as a child of the outer run_code call, so a
+     * card's program sits on a sub-call, not on the turn's top-level result.
+     * Walk the sub-call tree from the newest child backwards.
+     */
+    function metaOfBlock(block, expectedKind, depth) {
+      if (!isRecord(block) || depth > 8) return undefined
       const expectedName = expectedKind === 'deliver' ? 'render_ui' : 'ask_with_ui'
-      const name = typeof root.name === 'string' ? root.name : ''
-      if (name !== '' && name !== expectedName) return undefined
-      if (!isRecord(root.meta)) return undefined
-      return matchesKind(root.meta, expectedKind) ? root.meta : undefined
+      const name = typeof block.name === 'string' ? block.name : ''
+      if (block.isError !== true && (name === '' || name === expectedName)
+        && isRecord(block.meta) && matchesKind(block.meta, expectedKind)) return block.meta
+      const children = Array.isArray(block.subCalls) ? block.subCalls : []
+      for (let index = children.length - 1; index >= 0; index--) {
+        const found = metaOfBlock(children[index], expectedKind, depth + 1)
+        if (found !== undefined) return found
+      }
+      return undefined
+    }
+
+    function metaOfRoot(root, expectedKind) {
+      return metaOfBlock(root, expectedKind, 0)
     }
 
     function metaOfToolNode(node, expectedKind) {
@@ -3596,11 +3610,7 @@ window.__ModuleLoader__.load({
         const turnNumber = turnNumberOf(turn)
         const meta = useChatHook((snapshot) => findMeta(snapshot, turnNumber, expectedKind))
         const tr = translator(t)
-        if (!isRecord(meta)) {
-          const retryMeta = useChatHook((snapshot) => findMeta(snapshot, turnNumber, expectedKind));
-          if (isRecord(retryMeta)) return h(IntelligentCard, { meta: retryMeta, submit, t, draftKey: draftKeyOf(props.sessionId, turnNumber, retryMeta.kind, retryMeta.title) });
-          return null;
-        }
+        if (!isRecord(meta)) return null
         if (meta.v !== 2 && meta.v !== 3 && meta.v !== 4 && meta.v !== 5 && meta.v !== 6 && meta.v !== 7) return h(PlaceholderCard, { t, text: tr('card.newer') })
         const draftKey = draftKeyOf(props.sessionId, turnNumber, meta.kind, meta.title)
         return h(IntelligentCard, { meta, submit, t, draftKey })
