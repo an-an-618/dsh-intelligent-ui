@@ -142,7 +142,22 @@ export function compileToolArgs(toolName, args, language, imagePolicy) {
         : 'provide exactly one of "spec" (object) or "source" (compact JSON text); neither was provided',
     )
   }
-  const spec = hasSource ? parseSource(args.source) : args.spec
+  let spec
+  if (hasSource) {
+    spec = parseSource(args.source)
+  } else if (typeof args.spec === 'string') {
+    try {
+      spec = JSON.parse(args.spec)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new SpecError('spec', 'is a JSON-encoded string that could not be parsed', {
+        hint: `${reason}. Pass "spec" as an object, or pass the same JSON text as "source" instead.`,
+        example: 'spec: { "title": "T", "controls": [{ "kind": "divider" }] }',
+      })
+    }
+  } else {
+    spec = args.spec
+  }
   const image = isObject(imagePolicy) ? imagePolicy : { hosts: [], allowHttp: false }
   if (toolName === RENDER_TOOL) return compileSpec(spec, { kind: 'deliver', image })
   if (toolName === ASK_TOOL) {
