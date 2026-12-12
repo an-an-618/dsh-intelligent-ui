@@ -2093,3 +2093,66 @@ test('compileToolArgs rejects an envelope whose arguments value is not a JSON ob
     },
   )
 })
+
+test('ask_with_ui blocks an active goal as awaiting-user-answer via ctx.get("goals")', async () => {
+  const { ctx, tools } = makeCtx()
+  const calls = []
+  const agent = { id: 'agent-1' }
+  const goals = {
+    get(a) { assert.equal(a, agent); return { id: 'g-1', revision: 3, phase: 'active' } },
+    block(a, ref, reason) { calls.push({ a, ref, reason }) },
+  }
+  ctx.get = (name) => (name === 'goals' ? goals : undefined)
+  apply(ctx, { language: 'zh' })
+  const value = await toolNamed(tools, ASK_TOOL).execute(
+    { spec: { title: 'Q', controls: [{ kind: 'text', text: 't' }] }, ask: { prompt: 'p' } },
+    { agent },
+  )
+  assertReceiptValue(value, 'ask')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].ref, { id: 'g-1', revision: 3 })
+  assert.equal(calls[0].reason.code, 'awaiting-user-answer')
+  assert.ok(value.receipt.includes('awaiting-user-answer'))
+  assert.ok(value.receipt.includes('update_goal'))
+})
+
+test('ask_with_ui leaves paused, absent, and exec-less goals untouched', async () => {
+  for (const scenario of ['paused', 'absent', 'no-exec']) {
+    const { ctx, tools } = makeCtx()
+    let called = 0
+    const goals = {
+      get() { return scenario === 'paused' ? { id: 'g', revision: 1, phase: 'paused' } : undefined },
+      block() { called++ },
+    }
+    ctx.get = (name) => (name === 'goals' ? goals : undefined)
+    apply(ctx, {})
+    const args = { spec: { title: 'Q', controls: [{ kind: 'text', text: 't' }] }, ask: { prompt: 'p' } }
+    const value = scenario === 'no-exec'
+      ? await toolNamed(tools, ASK_TOOL).execute(args)
+      : await toolNamed(tools, ASK_TOOL).execute(args, { agent: { id: 'a' } })
+    assertReceiptValue(value, 'ask')
+    assert.equal(called, 0, scenario)
+    assert.ok(!value.receipt.includes('awaiting-user-answer'), scenario)
+  }
+})
+
+test('render_ui never touches goals and a throwing goals.block still renders the card', async () => {
+  const { ctx, tools } = makeCtx()
+  let blocked = 0
+  const goals = {
+    get() { return { id: 'g', revision: 1, phase: 'active' } },
+    block() { blocked++; throw new Error('goals down') },
+  }
+  ctx.get = (name) => (name === 'goals' ? goals : undefined)
+  apply(ctx, {})
+  const render = await toolNamed(tools, RENDER_TOOL).execute({ spec: VALID_SPEC }, { agent: { id: 'a' } })
+  assertReceiptValue(render, 'deliver')
+  assert.equal(blocked, 0, 'render_ui must not block a goal')
+  const ask = await toolNamed(tools, ASK_TOOL).execute(
+    { spec: { title: 'Q', controls: [{ kind: 'text', text: 't' }] }, ask: { prompt: 'p' } },
+    { agent: { id: 'a' } },
+  )
+  assertReceiptValue(ask, 'ask')
+  assert.equal(blocked, 1)
+  assert.ok(!ask.receipt.includes('awaiting-user-answer'), 'failed block does not claim to have blocked')
+})

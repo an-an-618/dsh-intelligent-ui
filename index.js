@@ -26,7 +26,12 @@ import { SECTION_NAME, SECTION_ORDER, buildPromptSection, toolDescriptions } fro
 
 export const name = 'intelligent-ui'
 
-/** Services required by the Host half (resolved by name, no package imports). */
+/** Services required by the Host half (resolved by name, no package imports).
+ *
+ * `goals` is intentionally NOT declared here: the goal service is optional, and
+ * a hard inject would stop both tools from loading in profiles that do not
+ * mount it. The ask_with_ui execute path resolves it lazily via resolveGoals().
+ */
 export const inject = ['tools', 'systemPrompt']
 
 /** Wire tool names. */
@@ -191,12 +196,13 @@ export function compileToolArgs(toolName, args, language, imagePolicy) {
 
 /**
  * Build one registry-ready tool definition.
+ * @param {object} ctx - plugin context; only used to resolve the optional goal service.
  * @param {string} toolName - wire name.
  * @param {'zh' | 'en'} language
  * @param {Record<string, object>} cache - per-apply cache from arguments to meta.
  * @param {Record<string, string>} descriptions - localized descriptions.
  */
-function toolDefinition(toolName, language, cache, descriptions, imagePolicy) {
+function toolDefinition(ctx, toolName, language, cache, descriptions, imagePolicy) {
   return {
     name: toolName,
     description: descriptions[toolName],
@@ -212,16 +218,20 @@ function toolDefinition(toolName, language, cache, descriptions, imagePolicy) {
         return cached ?? compileToolArgs(toolName, args, language, imagePolicy)
       },
     },
-    async execute(args) {
+    async execute(args, exec) {
       const meta = compileToolArgs(toolName, args, language, imagePolicy)
       if (isObject(args)) cache.set(args, meta)
+      let receipt = buildReceipt(meta, language)
+      if (toolName === ASK_TOOL && blockActiveGoal(ctx, exec)) {
+        receipt += pendingGoalNote(language)
+      }
       return {
         ok: true,
         kind: meta.kind,
         title: meta.title,
         nodes: nodeCount(meta),
         interactions: interactionIds(meta),
-        receipt: buildReceipt(meta, language),
+        receipt,
       }
     },
   }
@@ -229,6 +239,67 @@ function toolDefinition(toolName, language, cache, descriptions, imagePolicy) {
 
 function isObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Resolve the optional goal service without declaring it in `inject`: this
+ * plugin must keep working — both tools included — in profiles where the goal
+ * service is not mounted. Prefers the lazy `ctx.get('goals')` lookup (which
+ * yields `undefined` when the service is absent) and falls back to the plain
+ * `ctx.goals` property used by lightweight test contexts.
+ * @param {object} ctx
+ * @returns {{ get: Function, block: Function } | null}
+ */
+function resolveGoals(ctx) {
+  try {
+    if (ctx && typeof ctx.get === 'function') {
+      const service = ctx.get('goals')
+      if (isObject(service) && typeof service.get === 'function' && typeof service.block === 'function') {
+        return service
+      }
+    }
+    const direct = ctx && typeof ctx.goals === 'object' && ctx.goals !== null ? ctx.goals : null
+    if (direct && typeof direct.get === 'function' && typeof direct.block === 'function') {
+      return direct
+    }
+  } catch {
+    // A restricted or missing service must never break card rendering.
+  }
+  return null
+}
+
+/** Localized receipt note appended when an active goal was blocked. */
+function pendingGoalNote(language) {
+  return language === 'en'
+    ? ' The active goal is now blocked as awaiting-user-answer, so automatic continuation has stopped; after the user answers, call get_goal for the goal id and revision, then update_goal with action=resume to continue.'
+    : '当前 goal 已阻断为待回复（awaiting-user-answer），自动续跑已停止；收到用户回答后，先调用 get_goal 取 goal 的 id 与 revision，再调用 update_goal 的 action=resume 继续目标。'
+}
+
+/**
+ * Block the session's active goal as `awaiting-user-answer` after a question
+ * card compiled successfully, so the goal round driver stops scheduling new
+ * rounds while the user has not answered yet. Best-effort: every failure is
+ * swallowed and the card still renders.
+ * @param {object} ctx - plugin context.
+ * @param {object} [exec] - tool run context; `exec.agent` is the current agent.
+ * @returns {boolean} true when a goal was blocked.
+ */
+function blockActiveGoal(ctx, exec) {
+  try {
+    const agent = isObject(exec) ? exec.agent : undefined
+    if (!isObject(agent)) return false
+    const goals = resolveGoals(ctx)
+    if (!goals) return false
+    const goal = goals.get(agent)
+    if (!isObject(goal) || goal.phase !== 'active') return false
+    goals.block(agent, { id: goal.id, revision: goal.revision }, {
+      code: 'awaiting-user-answer',
+      message: '提问卡等待用户回答',
+    })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -282,6 +353,6 @@ export function apply(ctx, config = {}) {
   }
 
   for (const toolName of TOOL_NAMES) {
-    ctx.tools.register(toolDefinition(toolName, settings.language, cache, descriptions, settings.imagePolicy))
+    ctx.tools.register(toolDefinition(ctx, toolName, settings.language, cache, descriptions, settings.imagePolicy))
   }
 }
