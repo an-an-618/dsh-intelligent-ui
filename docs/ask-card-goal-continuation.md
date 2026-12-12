@@ -34,8 +34,8 @@
 
 主方案（在本插件内实现）：
 
-1. index.js 的 inject 加入 goals。
-2. ask_with_ui 的 execute 里用 exec.agent 读取 ctx.goals.get(agent)；goal 的 phase 为 active 且 activation 为 armed 时，调用 ctx.goals.block(agent, { id, revision }, { code: 'awaiting-user-answer', message: '提问卡等待用户回答' })。用 block 符合官方"请求人工输入走 blocked 状态"的设计；如果希望界面显示"已暂停"，可以改用 pause。
+1. index.js 不在 inject 声明 goals，改用 `ctx.get('goals')` 惰性读取可选服务。这样没有挂载 dsh-goal 的 profile 也能正常激活插件；读不到或抛错时跳过阻断，卡片照常渲染。
+2. ask_with_ui 的 execute 用 exec.agent 读取 goals.get(agent)；goal 的 phase 为 active 时，调用 goals.block(agent, { id, revision }, { code: 'awaiting-user-answer', message: '提问卡等待用户回答' })。服务层允许阻断 active 的 goal；不额外检查 activation armed，因为本地续跑资格不持久化，也不影响阻断结果。用 block 符合官方"请求人工输入走 blocked 状态"的设计；如果希望界面显示"已暂停"，可以改用 pause。
 3. 回执与提示词说明里补一句：有 goal 时发出提问卡后，goal 进入待回复状态。
 4. 恢复路径按自动化程度从高到低有三个选择：插件监听用户回答消息后自动调用 resume（需要订阅会话事件，复杂度最高）；模型在处理回答的那一轮调用 update_goal resume（回答是直接人类消息，满足直接人类请求的要求，可行）；用户手动用 /goal resume 或 GoalBar 按钮恢复。
 
@@ -47,7 +47,7 @@
 ## 落点（feat/ask-card-pending-goal 分支）
 
 - lib/prompt.js：给两个工具说明补"需要确认时发提问卡；有 goal 时发出卡片后 goal 进入待回复状态"。
-- index.js：inject 加 goals；ask_with_ui 的 execute 检查 goal 并调用 block；回执里带上等待状态。
+- index.js：用 ctx.get('goals') 惰性读取；ask_with_ui 的 execute 检查 goal 并调用 block；回执里带上等待状态。
 - test/host.test.mjs：补测试覆盖 block 调用与回执里的待回复标记。
 
 ## 参考资料
